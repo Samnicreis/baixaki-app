@@ -1,0 +1,57 @@
+name: Gerar APK Baixaki do Sam
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar e organizar APKs
+        run: |
+          if [ -f "BaixakiApp/settings.gradle.kts" ]; then cd BaixakiApp; fi
+          gradle assembleRelease --no-daemon --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/dist_apk"
+          cp app/build/outputs/apk/release/*arm64-v8a*.apk "$GITHUB_WORKSPACE/dist_apk/BaixakiDoSam-arm64.apk"
+          cp app/build/outputs/apk/release/*universal*.apk "$GITHUB_WORKSPACE/dist_apk/BaixakiDoSam-universal.apk"
+          ls -lh "$GITHUB_WORKSPACE/dist_apk/"
+
+      - name: Disponibilizar APK na aba Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: BaixakiDoSam-APK
+          path: dist_apk/*.apk
+
+      - name: Publicar link direto na aba Releases
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Baixaki do Sam APK (Última Versão)"
+          body: |
+            ### 📱 Instalação no Android
+            - **BaixakiDoSam-arm64.apk** *(Recomendado — mais leve e rápido, compatível com 99% dos celulares modernos)*
+            - **BaixakiDoSam-universal.apk** *(Compatível com celulares antigos 32-bits e emuladores)*
+          files: dist_apk/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
