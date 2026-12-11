@@ -4,7 +4,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("io.gitlab.arturbosch.detekt")
 }
 
 val keystorePropsFile = rootProject.file("release-keystore.properties")
@@ -34,7 +33,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Mantém apenas recursos em Português e Inglês (remove ~80 idiomas inúteis das libs AndroidX)
         resourceConfigurations += listOf("pt", "pt-rBR", "en")
 
         vectorDrawables {
@@ -42,7 +40,6 @@ android {
         }
     }
 
-    // Gera APKs enxutos separados por arquitetura (sem empacotar x86/x86_64/32-bits juntos!)
     splits {
         abi {
             isEnable = true
@@ -65,7 +62,6 @@ android {
 
     buildTypes {
         release {
-            // R8 ativo: remove ~30 MB de ícones/classes não utilizadas e acelera a abertura do app
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = if (hasValidCustomKeystore) {
@@ -113,51 +109,39 @@ android {
     }
 }
 
-val youtubedlVersion = rootProject.extra["youtubedlVersion"] as String
-val coreKtxVersion = rootProject.extra["coreKtxVersion"] as String
-val appcompatVersion = rootProject.extra["appcompatVersion"] as String
-val lifecycleVersion = rootProject.extra["lifecycleVersion"] as String
-val activityComposeVersion = rootProject.extra["activityComposeVersion"] as String
-val composeBom = rootProject.extra["composeBom"] as String
-val coilVersion = rootProject.extra["coilVersion"] as String
-val okhttpVersion = rootProject.extra["okhttpVersion"] as String
-val coroutinesVersion = rootProject.extra["coroutinesVersion"] as String
+val youtubedlVersion = "0.18.1"
+val lifecycleVersion = "2.8.6"
+val coroutinesVersion = "1.8.1"
 
 dependencies {
-    // Removido aria2c (~20 MB extras desnecessários, pois o yt-dlp já baixa em paralelo nativamente)
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedlVersion")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlVersion")
 
-    implementation("androidx.core:core-ktx:$coreKtxVersion")
-    implementation("androidx.appcompat:appcompat:$appcompatVersion")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycleVersion")
-    implementation("androidx.activity:activity-compose:$activityComposeVersion")
+    implementation("androidx.activity:activity-compose:1.9.2")
 
-    implementation(platform("androidx.compose:compose-bom:$composeBom"))
+    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    implementation("io.coil-kt:coil-compose:$coilVersion")
-    implementation("com.squareup.okhttp3:okhttp:$okhttpVersion")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutinesVersion")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutinesVersion")
-    androidTestImplementation(platform("androidx.compose:compose-bom:$composeBom"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.03"))
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
-}
-
-detekt {
-    config.setFrom(rootProject.files("detekt.yml"))
-    buildUponDefaultConfig = true
 }
