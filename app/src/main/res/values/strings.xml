@@ -1,4 +1,82 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Baixaki do Sam</string>
+
+    <!-- Tela principal / análise -->
+    <string name="hint_url">https://youtube.com/… ou open.spotify.com/…</string>
+    <string name="label_paste_link">Cole qualquer link ou use o botão Compartilhar</string>
+    <string name="label_paste_and_analyze">Colar e Analisar</string>
+    <string name="supported_platforms">YouTube (até 4K e Playlists) • Spotify • TikTok • Instagram • X/Twitter • Reddit</string>
+    <string name="choose_format">Escolha o formato para baixar no celular:</string>
+    <string name="label_analyze">Analisar</string>
+    <string name="label_analyzing">Analisando…</string>
+    <string name="error_paste_link">Cole um link de vídeo, música ou playlist primeiro.</string>
+    <string name="error_cannot_analyze">Não foi possível analisar este link.</string>
+    <string name="error_invalid_link">Cole um link válido começando com http:// ou https://</string>
+    <string name="error_engine_initializing">O motor interno ainda está inicializando. Tente novamente em instantes.</string>
+    <string name="clipboard_empty">Área de transferência vazia</string>
+    <string name="download_started">Download iniciado!</string>
+    <string name="playlist_started">Download da playlist iniciado!</string>
+
+    <!-- Qualidades -->
+    <string name="quality_audio_only">Somente Áudio MP3 (320 kbps)</string>
+    <string name="quality_audio_subtitle">Extrai música limpa com capa e metadados</string>
+
+    <!-- Playlist -->
+    <string name="playlist_in_collection">Este vídeo pertence a uma Playlist — Abrir Playlist inteira</string>
+    <string name="playlist_download_mp3_folder">Baixar todas em MP3 (Pasta de Músicas)</string>
+    <string name="playlist_download_zip">Baixar todas juntas em arquivo .ZIP</string>
+    <string name="playlist_tracks_found">músicas encontradas nesta coleção:</string>
+    <string name="playlist_more_tracks">… e mais %d faixas prontas para download</string>
+
+    <!-- Downloads -->
+    <string name="tab_downloads">Meus Downloads</string>
+    <string name="subtitle_downloads_path">Salvos em Armazenamento Interno / Download / BaixakiDoSam</string>
+    <string name="button_clear_history">Limpar histórico</string>
+    <string name="empty_downloads_title">Nenhum download por aqui ainda</string>
+    <string name="empty_downloads_subtitle">Analise um link na primeira aba ou compartilhe direto de outro app!</string>
+    <string name="status_downloading_video">Baixando vídeo: %d%%%s</string>
+    <string name="status_downloading_mp3">Baixando e convertendo MP3: %d%%%s</string>
+    <string name="status_downloading_tracks">Baixando faixas: %d/%d (%d prontas)</string>
+    <string name="status_packaging_zip">Empacotando %d músicas no arquivo .ZIP…</string>
+    <string name="status_completed_folder">Salvo em %s</string>
+    <string name="status_completed_zip">%d/%d músicas salvas em %s</string>
+    <string name="status_completed_playlist">%d/%d MP3s salvos em Download/BaixakiDoSam/%s</string>
+    <string name="status_failed">Falhou: %s</string>
+    <string name="button_try_again">Tentar novamente</string>
+    <string name="button_open">Abrir</string>
+    <string name="button_share">Compartilhar</string>
+    <string name="button_cancel">Cancelar</string>
+    <string name="dialog_clear_title">Limpar histórico</string>
+    <string name="dialog_clear_message">Tem certeza que deseja remover todos os downloads concluídos e cancelados?</string>
+    <string name="dialog_confirm">Confirmar</string>
+    <string name="dialog_cancel">Cancelar</string>
+    <string name="toast_cannot_share">Não foi possível compartilhar este arquivo.</string>
+    <string name="toast_file_saved">Arquivo salvo em: %s</string>
+
+    <!-- Header -->
+    <string name="header_title">Baixaki do Sam</string>
+    <string name="button_update_engine">Atualizar yt-dlp</string>
+
+    <!-- Gerais -->
+    <string name="error_unexpected">Erro inesperado durante o download.</string>
+    <string name="error_playlist_empty">Esta playlist do YouTube está vazia ou é privada.</string>
+    <string name="error_no_valid_tracks">Não foram encontradas faixas válidas nesta playlist.</string>
+    <string name="error_spotify_invalid">Link do Spotify inválido ou não reconhecido.</string>
+    <string name="error_spotify_access">Não foi possível acessar o Spotify (HTTP %d).</string>
+    <string name="error_spotify_data">Não foi possível ler os dados públicos desta página do Spotify.</string>
+    <string name="error_spotify_empty">Esta playlist ou álbum do Spotify está vazia ou é privada.</string>
+    <string name="error_no_downloads">Nenhuma faixa pôde ser baixada nesta playlist.</string>
+    <string name="error_audio_not_found">Áudio base não encontrado para %s</string>
+    <string name="error_ffmpeg">Erro FFmpeg (%d): %s</string>
+    <string name="error_cannot_create_downloads">Não foi possível criar arquivo na pasta Downloads.</string>
+    <string name="error_write_stream">Falha ao abrir stream de escrita na pasta Downloads.</string>
+    <string name="notification_download_title">Download em andamento</string>
+    <string name="notification_download_text">Baixando arquivos em segundo plano</string>
+    <string name="settings_title">Configurações</string>
+    <string name="settings_theme_dark">Tema escuro</string>
+    <string name="settings_download_folder">Pasta de destino</string>
+    <string name="settings_download_folder_value">Download / BaixakiDoSam</string>
+    <string name="settings_concurrent_downloads">Downloads simultâneos</string>
+    <string name="settings_max_concurrent">Máximo de faixas baixadas ao mesmo tempo</string>
+
 </resources>

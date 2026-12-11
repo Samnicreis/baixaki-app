@@ -2,13 +2,14 @@ package com.sam.baixaki.engine
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.sam.baixaki.model.AnalyzedMedia
 import com.sam.baixaki.model.DownloadStatus
 import com.sam.baixaki.model.DownloadTaskItem
 import com.sam.baixaki.model.MediaKind
 import com.sam.baixaki.model.QualityOption
 import com.sam.baixaki.model.TrackSpec
-import com.yausername.aria2c.Aria2c
+import com.sam.baixaki.service.DownloadForegroundService
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -20,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +42,11 @@ import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+private const val ENGINE_TAG = "DownloadManagerEngine"
+private const val PREFS_NAME = "baixaki_prefs"
+private const val KEY_CONCURRENT = "concurrent_downloads"
+private const val KEY_DARK_THEME = "dark_theme"
+
 object DownloadManagerEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var appContext: Context
@@ -56,25 +63,38 @@ object DownloadManagerEngine {
     private val _tasks = MutableStateFlow<List<DownloadTaskItem>>(emptyList())
     val tasks: StateFlow<List<DownloadTaskItem>> = _tasks.asStateFlow()
 
+    private val _concurrentLimit = MutableStateFlow(3)
+    val concurrentLimit: StateFlow<Int> = _concurrentLimit.asStateFlow()
+
+    private val _isDarkTheme = MutableStateFlow(true)
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val urlExtractorRegex = Regex("""https?://[^\s"'<>]+""")
 
     fun init(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        _concurrentLimit.value = prefs.getInt(KEY_CONCURRENT, 3).coerceIn(1, 5)
+        _isDarkTheme.value = prefs.getBoolean(KEY_DARK_THEME, true)
         loadHistory()
 
         scope.launch {
+            cleanOrphanedTempDirs()
             try {
-                YoutubeDL.getInstance().init(appContext)
-                FFmpeg.getInstance().init(appContext)
-                Aria2c.getInstance().init(appContext)
+                // Inicializa Python (yt-dlp) e FFmpeg em paralelo em núcleos separados (2x mais rápido!)
+                coroutineScope {
+                    val pyJob = async(Dispatchers.IO) { YoutubeDL.getInstance().init(appContext) }
+                    val ffJob = async(Dispatchers.IO) { FFmpeg.getInstance().init(appContext) }
+                    pyJob.await()
+                    ffJob.await()
+                }
                 _engineReady.value = true
 
                 val ver = YoutubeDL.getInstance().version(appContext)
                 _engineStatus.value = if (!ver.isNullOrBlank()) "Motor pronto ($ver)" else "Motor yt-dlp pronto"
 
-                val prefs = appContext.getSharedPreferences("baixaki_prefs", Context.MODE_PRIVATE)
                 val lastUpdate = prefs.getLong("last_ytdlp_update", 0L)
                 if (System.currentTimeMillis() - lastUpdate > 20L * 3600L * 1000L) {
                     updateEngineInternal(silentIfUpToDate = true)
@@ -82,6 +102,27 @@ object DownloadManagerEngine {
             } catch (e: Exception) {
                 _engineStatus.value = "Erro ao iniciar motor: ${e.message?.take(60)}"
             }
+        }
+    }
+
+    fun setConcurrentLimit(limit: Int) {
+        val valid = limit.coerceIn(1, 5)
+        _concurrentLimit.value = valid
+        if (::appContext.isInitialized) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_CONCURRENT, valid)
+                .apply()
+        }
+    }
+
+    fun setDarkTheme(dark: Boolean) {
+        _isDarkTheme.value = dark
+        if (::appContext.isInitialized) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_DARK_THEME, dark)
+                .apply()
         }
     }
 
@@ -101,7 +142,7 @@ object DownloadManagerEngine {
             } catch (ignored: Exception) {
                 YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel.STABLE)
             }
-            appContext.getSharedPreferences("baixaki_prefs", Context.MODE_PRIVATE)
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong("last_ytdlp_update", System.currentTimeMillis())
                 .apply()
@@ -113,7 +154,8 @@ object DownloadManagerEngine {
                     if (silentIfUpToDate && ver.isNotBlank()) "Motor pronto ($ver)" else "Já atualizado ($ver)"
                 else -> "Motor pronto"
             }
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.w(ENGINE_TAG, "Falha ao atualizar motor", e)
             val ver = YoutubeDL.getInstance().version(appContext).orEmpty()
             _engineStatus.value = if (ver.isNotBlank()) "Motor pronto ($ver)" else "Motor pronto"
         } finally {
@@ -130,10 +172,9 @@ object DownloadManagerEngine {
             val cleanUrl = extractFirstUrl(rawInput)
                 ?: throw IllegalArgumentException("Cole um link válido começando com http:// ou https://")
 
-            // Aguarda inicialização caso o app tenha acabado de abrir pelo menu Compartilhar
             var waitCount = 0
             while (!_engineReady.value && waitCount < 60) {
-                kotlinx.coroutines.delay(250)
+                delay(250)
                 waitCount++
             }
             if (!_engineReady.value) {
@@ -325,7 +366,12 @@ object DownloadManagerEngine {
             thumbnailUrl = media.thumbnailUrl,
             formatBadge = badge,
             statusText = "Preparando download...",
-            status = DownloadStatus.RUNNING
+            status = DownloadStatus.RUNNING,
+            sourceUrl = media.originalUrl,
+            retryHeight = option.height,
+            retryAudioOnly = option.isAudioOnly,
+            retryIsPlaylist = false,
+            retryAsZip = false
         )
         prependTask(initialTask)
 
@@ -433,10 +479,18 @@ object DownloadManagerEngine {
             } finally {
                 activeJobs.remove(taskId)
                 jobDir.deleteRecursively()
+                maybeStopForegroundService()
             }
         }
         activeJobs[taskId] = job
+        DownloadForegroundService.start(appContext)
         return taskId
+    }
+
+    private fun maybeStopForegroundService() {
+        if (activeJobs.isEmpty()) {
+            DownloadForegroundService.stop(appContext)
+        }
     }
 
     fun enqueuePlaylistDownload(media: AnalyzedMedia, asZip: Boolean): String {
@@ -450,14 +504,18 @@ object DownloadManagerEngine {
             thumbnailUrl = media.thumbnailUrl,
             formatBadge = badge,
             statusText = "Iniciando playlist (0/$total)...",
-            status = DownloadStatus.RUNNING
+            status = DownloadStatus.RUNNING,
+            sourceUrl = media.originalUrl,
+            retryIsPlaylist = true,
+            retryAsZip = asZip
         )
         prependTask(initialTask)
 
         val job = scope.launch {
             val jobDir = File(appContext.cacheDir, "pl_$taskId").apply { mkdirs() }
             try {
-                val semaphore = Semaphore(3)
+                val concurrency = _concurrentLimit.value.coerceIn(1, 5)
+                val semaphore = Semaphore(concurrency)
                 val completedCount = AtomicInteger(0)
                 val successCount = AtomicInteger(0)
                 val playlistFolder = MediaSaver.sanitizeFileName(media.title, 55)
@@ -525,7 +583,7 @@ object DownloadManagerEngine {
                     }
                     val zipFile = File(jobDir, "$playlistFolder.zip")
                     ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
-                        zos.setLevel(Deflater.NO_COMPRESSION) // MP3 já é comprimido: empacotamento instantâneo!
+                        zos.setLevel(Deflater.NO_COMPRESSION)
                         for (mp3 in downloadedMp3Files.filterNotNull()) {
                             if (!mp3.exists()) continue
                             zos.putNextEntry(ZipEntry(mp3.name))
@@ -573,10 +631,46 @@ object DownloadManagerEngine {
             } finally {
                 activeJobs.remove(taskId)
                 jobDir.deleteRecursively()
+                maybeStopForegroundService()
             }
         }
         activeJobs[taskId] = job
+        DownloadForegroundService.start(appContext)
         return taskId
+    }
+
+    fun retryTask(taskId: String): Boolean {
+        val oldTask = _tasks.value.firstOrNull { it.id == taskId } ?: return false
+        val url = oldTask.sourceUrl?.takeIf { it.isNotBlank() } ?: return false
+
+        _tasks.update { list -> list.filterNot { it.id == taskId } }
+        saveHistory()
+
+        scope.launch {
+            try {
+                val analyzed = analyzeUrl(url, forcePlaylist = oldTask.retryIsPlaylist)
+                if (oldTask.retryIsPlaylist || analyzed.kind == MediaKind.PLAYLIST_COLLECTION) {
+                    enqueuePlaylistDownload(analyzed, asZip = oldTask.retryAsZip)
+                } else {
+                    val opt = QualityOption(
+                        id = if (oldTask.retryAudioOnly) "mp3" else "retry",
+                        label = oldTask.formatBadge,
+                        subtitle = "",
+                        height = oldTask.retryHeight,
+                        isAudioOnly = oldTask.retryAudioOnly
+                    )
+                    enqueueSingleDownload(analyzed, opt)
+                }
+            } catch (e: Exception) {
+                prependTask(
+                    oldTask.copy(
+                        status = DownloadStatus.FAILED,
+                        statusText = "Falhou ao tentar novamente: ${cleanErrorMessage(e)}"
+                    )
+                )
+            }
+        }
+        return true
     }
 
     private fun downloadSingleTrackAsMp3(
@@ -647,8 +741,7 @@ object DownloadManagerEngine {
         val packagesDir = File(appContext.noBackupFilesDir, "youtubedl-android/packages")
         val ldPath = listOf(
             File(packagesDir, "python/usr/lib").absolutePath,
-            File(packagesDir, "ffmpeg/usr/lib").absolutePath,
-            File(packagesDir, "aria2c/usr/lib").absolutePath
+            File(packagesDir, "ffmpeg/usr/lib").absolutePath
         ).joinToString(":")
 
         val cmd = mutableListOf(
@@ -701,6 +794,7 @@ object DownloadManagerEngine {
         }
         activeJobs.remove(taskId)?.cancel()
         markCanceled(taskId)
+        maybeStopForegroundService()
     }
 
     fun clearFinishedTasks() {
@@ -708,6 +802,31 @@ object DownloadManagerEngine {
             list.filter { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
         }
         saveHistory()
+    }
+
+    fun clearTempCache(): Long {
+        if (!::appContext.isInitialized) return 0L
+        if (activeJobs.isNotEmpty()) return 0L
+        return cleanOrphanedTempDirs()
+    }
+
+    private fun cleanOrphanedTempDirs(): Long {
+        var freedBytes = 0L
+        runCatching {
+            appContext.cacheDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("dl_") || file.name.startsWith("pl_") || file.name.endsWith(".part")) {
+                    freedBytes += calculateSize(file)
+                    file.deleteRecursively()
+                }
+            }
+        }
+        return freedBytes
+    }
+
+    private fun calculateSize(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.listFiles()?.sumOf { calculateSize(it) } ?: 0L
     }
 
     private fun markCanceled(taskId: String) {
@@ -774,11 +893,17 @@ object DownloadManagerEngine {
                         put("savedDisplayPath", item.savedDisplayPath ?: "")
                         put("mimeType", item.mimeType)
                         put("createdAt", item.createdAt)
+                        put("sourceUrl", item.sourceUrl ?: "")
+                        if (item.retryHeight != null) put("retryHeight", item.retryHeight)
+                        put("retryAudioOnly", item.retryAudioOnly)
+                        put("retryIsPlaylist", item.retryIsPlaylist)
+                        put("retryAsZip", item.retryAsZip)
                     }
                 )
             }
             historyFile().writeText(arr.toString())
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.w(ENGINE_TAG, "Falha ao salvar histórico de downloads", e)
         }
     }
 
@@ -805,12 +930,18 @@ object DownloadManagerEngine {
                         savedUriString = o.optString("savedUriString").takeIf { it.isNotBlank() },
                         savedDisplayPath = o.optString("savedDisplayPath").takeIf { it.isNotBlank() },
                         mimeType = o.optString("mimeType", "*/*"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        sourceUrl = o.optString("sourceUrl").takeIf { it.isNotBlank() },
+                        retryHeight = if (o.has("retryHeight")) o.optInt("retryHeight") else null,
+                        retryAudioOnly = o.optBoolean("retryAudioOnly", false),
+                        retryIsPlaylist = o.optBoolean("retryIsPlaylist", false),
+                        retryAsZip = o.optBoolean("retryAsZip", false)
                     )
                 )
             }
             _tasks.value = loaded
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.w(ENGINE_TAG, "Falha ao carregar histórico de downloads", e)
         }
     }
 }

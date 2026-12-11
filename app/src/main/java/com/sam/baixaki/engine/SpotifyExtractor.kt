@@ -4,11 +4,14 @@ import com.sam.baixaki.model.AnalyzedMedia
 import com.sam.baixaki.model.MediaKind
 import com.sam.baixaki.model.QualityOption
 import com.sam.baixaki.model.TrackSpec
+import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+
+private const val SPOTIFY_TAG = "SpotifyExtractor"
 
 object SpotifyExtractor {
     private val spotifyRegex = Regex(
@@ -183,7 +186,8 @@ object SpotifyExtractor {
                     if (resp.isSuccessful) return resp.body?.bytes()
                 }
             }
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.w(SPOTIFY_TAG, "Falha ao buscar capa do Spotify", e)
         }
         return null
     }

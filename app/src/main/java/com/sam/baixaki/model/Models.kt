@@ -55,5 +55,10 @@ data class DownloadTaskItem(
     val savedUriString: String? = null,
     val savedDisplayPath: String? = null,
     val mimeType: String = "*/*",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sourceUrl: String? = null,
+    val retryHeight: Int? = null,
+    val retryAudioOnly: Boolean = false,
+    val retryIsPlaylist: Boolean = false,
+    val retryAsZip: Boolean = false
 )

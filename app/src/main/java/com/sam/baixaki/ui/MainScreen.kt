@@ -1,11 +1,5 @@
 package com.sam.baixaki.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -37,24 +31,30 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -64,15 +64,12 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,19 +77,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.sam.baixaki.R
-import com.sam.baixaki.engine.DownloadManagerEngine
 import com.sam.baixaki.model.AnalyzedMedia
 import com.sam.baixaki.model.DownloadStatus
-import com.sam.baixaki.model.DownloadTaskItem
 import com.sam.baixaki.model.MediaKind
 import com.sam.baixaki.model.QualityOption
 import com.sam.baixaki.ui.theme.BgDeepDark
@@ -100,102 +95,71 @@ import com.sam.baixaki.ui.theme.NeonCyan
 import com.sam.baixaki.ui.theme.NeonGreen
 import com.sam.baixaki.ui.theme.NeonPink
 import com.sam.baixaki.ui.theme.NeonPurple
-import com.sam.baixaki.ui.theme.SurfaceCardDark
-import com.sam.baixaki.ui.theme.SurfaceElevatedDark
-import com.sam.baixaki.ui.theme.TextPrimary
-import com.sam.baixaki.ui.theme.TextSecondary
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
-fun MainScreen(
-    sharedTextFlow: StateFlow<String?>,
-    onConsumeSharedText: () -> Unit
-) {
-    val context = LocalContext.current
+fun MainScreen(viewModel: MainViewModel) {
+    val uiState by viewModel.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    var showSettings by remember { mutableStateOf(false) }
 
-    val engineStatus by DownloadManagerEngine.engineStatus.collectAsState()
-    val isUpdatingEngine by DownloadManagerEngine.isUpdatingEngine.collectAsState()
-    val tasks by DownloadManagerEngine.tasks.collectAsState()
-    val sharedIncoming by sharedTextFlow.collectAsState()
-
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var urlInput by rememberSaveable { mutableStateOf("") }
-    var isAnalyzing by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var analyzedMedia by remember { mutableStateOf<AnalyzedMedia?>(null) }
-
-    fun runAnalysis(targetUrl: String, forcePlaylist: Boolean = false) {
-        if (targetUrl.isBlank()) {
-            errorMessage = "Cole um link de vídeo, música ou playlist primeiro."
-            return
-        }
-        focusManager.clearFocus()
-        isAnalyzing = true
-        errorMessage = null
-        analyzedMedia = null
-        scope.launch {
-            try {
-                analyzedMedia = DownloadManagerEngine.analyzeUrl(targetUrl, forcePlaylist = forcePlaylist)
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Não foi possível analisar este link."
-            } finally {
-                isAnalyzing = false
-            }
-        }
-    }
-
-    LaunchedEffect(sharedIncoming) {
-        val raw = sharedIncoming ?: return@LaunchedEffect
-        onConsumeSharedText()
-        val extracted = DownloadManagerEngine.extractFirstUrl(raw) ?: raw
-        urlInput = extracted
-        selectedTab = 0
-        runAnalysis(extracted)
-    }
-
-    val activeRunningCount = tasks.count {
-        it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED
+    if (showSettings) {
+        SettingsScreen(
+            isDarkTheme = uiState.isDarkTheme,
+            concurrentLimit = uiState.concurrentLimit,
+            appUpdate = uiState.appUpdate,
+            onBack = { showSettings = false },
+            onThemeChanged = { viewModel.onThemeChanged(it) },
+            onConcurrentChanged = { viewModel.onConcurrentLimitChanged(it) },
+            onClearTempCache = { viewModel.onClearTempCache() },
+            onGithubRepoChanged = { viewModel.onGithubRepoChanged(it) },
+            onCheckAppUpdate = { viewModel.onCheckAppUpdate() },
+            onDownloadAndInstallUpdate = { viewModel.onDownloadAndInstallUpdate() }
+        )
+        return
     }
 
     Scaffold(
-        containerColor = BgDeepDark,
+        containerColor = colors.background,
         topBar = {
             TopNeonHeader(
-                engineStatus = engineStatus,
-                isUpdating = isUpdatingEngine,
-                onUpdateClick = { DownloadManagerEngine.triggerManualEngineUpdate() }
+                engineStatus = uiState.engineStatus,
+                isUpdating = uiState.isUpdatingEngine,
+                hasAppUpdateAvailable = uiState.appUpdate.latestInfo?.isNewer == true,
+                onUpdateClick = { viewModel.onUpdateEngineClick() },
+                onSettingsClick = { showSettings = true }
             )
         },
         bottomBar = {
             NavigationBar(
-                containerColor = SurfaceCardDark,
+                containerColor = colors.surface,
                 tonalElevation = 8.dp
             ) {
                 NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    selected = uiState.selectedTab == 0,
+                    onClick = { viewModel.onTabSelected(0) },
                     icon = { Icon(Icons.Default.Download, contentDescription = "Baixar") },
                     label = { Text("Baixar", fontWeight = FontWeight.SemiBold) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = NeonCyan,
                         selectedTextColor = NeonCyan,
                         indicatorColor = NeonPurple.copy(alpha = 0.22f),
-                        unselectedIconColor = TextSecondary,
-                        unselectedTextColor = TextSecondary
+                        unselectedIconColor = colors.onSurfaceVariant,
+                        unselectedTextColor = colors.onSurfaceVariant
                     )
                 )
                 NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    selected = uiState.selectedTab == 1,
+                    onClick = { viewModel.onTabSelected(1) },
                     icon = {
                         BadgedBox(
                             badge = {
-                                if (activeRunningCount > 0) {
+                                if (uiState.activeRunningCount > 0) {
                                     Badge(containerColor = NeonPink, contentColor = Color.White) {
-                                        Text("$activeRunningCount")
+                                        Text("${uiState.activeRunningCount}")
                                     }
                                 }
                             }
@@ -208,60 +172,57 @@ fun MainScreen(
                         selectedIconColor = NeonCyan,
                         selectedTextColor = NeonCyan,
                         indicatorColor = NeonPurple.copy(alpha = 0.22f),
-                        unselectedIconColor = TextSecondary,
-                        unselectedTextColor = TextSecondary
+                        unselectedIconColor = colors.onSurfaceVariant,
+                        unselectedTextColor = colors.onSurfaceVariant
                     )
                 )
             }
         }
     ) { innerPadding ->
-        if (selectedTab == 0) {
+        if (uiState.selectedTab == 0) {
             HomeAnalyzeTab(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                urlInput = urlInput,
-                onUrlChange = { urlInput = it },
-                isAnalyzing = isAnalyzing,
-                errorMessage = errorMessage,
-                analyzedMedia = analyzedMedia,
+                urlInput = uiState.urlInput,
+                detectedClipboardUrl = uiState.detectedClipboardUrl,
+                onUrlChange = { viewModel.onUrlChange(it) },
+                onAcceptClipboardUrl = {
+                    focusManager.clearFocus()
+                    viewModel.onAcceptClipboardUrl()
+                },
+                onDismissClipboardUrl = { viewModel.onDismissClipboardUrl() },
+                isAnalyzing = uiState.isAnalyzing,
+                errorMessage = uiState.errorMessage,
+                analyzedMedia = uiState.analyzedMedia,
+                selectedTrackIndices = uiState.selectedTrackIndices,
+                showAllPlaylistTracks = uiState.showAllPlaylistTracks,
+                onToggleTrackSelection = { viewModel.onToggleTrackSelection(it) },
+                onToggleSelectAllTracks = { viewModel.onToggleSelectAllTracks() },
+                onToggleShowAllTracks = { viewModel.onToggleShowAllTracks() },
                 onPasteClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val pasted = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                    if (pasted.isNotBlank()) {
-                        val clean = DownloadManagerEngine.extractFirstUrl(pasted) ?: pasted
-                        urlInput = clean
-                        runAnalysis(clean)
-                    } else {
-                        Toast.makeText(context, "Área de transferência vazia", Toast.LENGTH_SHORT).show()
-                    }
+                    focusManager.clearFocus()
+                    viewModel.onPasteClick()
                 },
-                onAnalyzeClick = { runAnalysis(urlInput) },
-                onSwitchToPlaylist = { plUrl ->
-                    urlInput = plUrl
-                    runAnalysis(plUrl, forcePlaylist = true)
+                onAnalyzeClick = {
+                    focusManager.clearFocus()
+                    viewModel.onAnalyzeClick()
                 },
-                onSelectSingleQuality = { media, opt ->
-                    DownloadManagerEngine.enqueueSingleDownload(media, opt)
-                    Toast.makeText(context, "Download iniciado!", Toast.LENGTH_SHORT).show()
-                    selectedTab = 1
-                },
-                onSelectPlaylistMode = { media, asZip ->
-                    DownloadManagerEngine.enqueuePlaylistDownload(media, asZip = asZip)
-                    Toast.makeText(context, "Download da playlist iniciado!", Toast.LENGTH_SHORT).show()
-                    selectedTab = 1
-                }
+                onSwitchToPlaylist = { viewModel.onSwitchToPlaylist(it) },
+                onSelectSingleQuality = { media, opt -> viewModel.onSelectSingleQuality(media, opt) },
+                onSelectPlaylistMode = { media, asZip -> viewModel.onSelectPlaylistMode(media, asZip) }
             )
         } else {
             DownloadsListTab(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                tasks = tasks,
-                onCancelTask = { DownloadManagerEngine.cancelDownload(it) },
-                onClearFinished = { DownloadManagerEngine.clearFinishedTasks() },
-                onOpenTask = { item -> openSavedMedia(context, item) },
-                onShareTask = { item -> shareSavedMedia(context, item) }
+                tasks = uiState.tasks,
+                onCancelTask = { viewModel.onCancelTask(it) },
+                onClearFinished = { viewModel.onClearFinished() },
+                onOpenTask = { viewModel.onOpenTask(it) },
+                onShareTask = { viewModel.onShareTask(it) },
+                onRetry = { viewModel.retryFailed(it) }
             )
         }
     }
@@ -271,13 +232,16 @@ fun MainScreen(
 private fun TopNeonHeader(
     engineStatus: String,
     isUpdating: Boolean,
-    onUpdateClick: () -> Unit
+    hasAppUpdateAvailable: Boolean,
+    onUpdateClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     val gradientBorder = Brush.horizontalGradient(listOf(NeonPurple, NeonCyan, NeonPink))
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceCardDark)
+            .background(colors.surface)
             .statusBarsPadding()
     ) {
         Row(
@@ -298,8 +262,8 @@ private fun TopNeonHeader(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Baixaki do Sam",
-                    color = TextPrimary,
+                    text = stringResource(R.string.header_title),
+                    color = colors.onSurface,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -324,8 +288,23 @@ private fun TopNeonHeader(
                 } else {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Atualizar yt-dlp",
-                        tint = TextSecondary
+                        contentDescription = stringResource(R.string.button_update_engine),
+                        tint = colors.onSurfaceVariant
+                    )
+                }
+            }
+            IconButton(onClick = onSettingsClick) {
+                BadgedBox(
+                    badge = {
+                        if (hasAppUpdateAvailable) {
+                            Badge(containerColor = NeonPink)
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Configurações",
+                        tint = if (hasAppUpdateAvailable) NeonPink else colors.onSurfaceVariant
                     )
                 }
             }
@@ -343,38 +322,105 @@ private fun TopNeonHeader(
 private fun HomeAnalyzeTab(
     modifier: Modifier,
     urlInput: String,
+    detectedClipboardUrl: String?,
     onUrlChange: (String) -> Unit,
+    onAcceptClipboardUrl: () -> Unit,
+    onDismissClipboardUrl: () -> Unit,
     isAnalyzing: Boolean,
     errorMessage: String?,
     analyzedMedia: AnalyzedMedia?,
+    selectedTrackIndices: Set<Int>,
+    showAllPlaylistTracks: Boolean,
+    onToggleTrackSelection: (Int) -> Unit,
+    onToggleSelectAllTracks: () -> Unit,
+    onToggleShowAllTracks: () -> Unit,
     onPasteClick: () -> Unit,
     onAnalyzeClick: () -> Unit,
     onSwitchToPlaylist: (String) -> Unit,
     onSelectSingleQuality: (AnalyzedMedia, QualityOption) -> Unit,
     onSelectPlaylistMode: (AnalyzedMedia, Boolean) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (!detectedClipboardUrl.isNullOrBlank()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, NeonCyan)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Link,
+                            contentDescription = null,
+                            tint = NeonCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Link copiado detectado!",
+                                color = NeonCyan,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = detectedClipboardUrl,
+                                color = colors.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onAcceptClipboardUrl,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Baixar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = onDismissClipboardUrl) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Ignorar",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = SurfaceCardDark),
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, NeonPurple.copy(alpha = 0.35f))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Cole qualquer link ou use o botão Compartilhar",
-                        color = TextPrimary,
+                        text = stringResource(R.string.label_paste_link),
+                        color = colors.onSurface,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "YouTube (até 4K e Playlists) • Spotify • TikTok • Instagram • X/Twitter • Reddit",
-                        color = TextSecondary,
+                        text = stringResource(R.string.supported_platforms),
+                        color = colors.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -384,22 +430,22 @@ private fun HomeAnalyzeTab(
                         onValueChange = onUrlChange,
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
-                            Text("https://youtube.com/... ou open.spotify.com/...", color = TextSecondary)
+                            Text(stringResource(R.string.hint_url), color = colors.onSurfaceVariant)
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = NeonCyan,
                             unfocusedBorderColor = NeonPurple.copy(alpha = 0.4f),
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedContainerColor = SurfaceElevatedDark,
-                            unfocusedContainerColor = SurfaceElevatedDark
+                            focusedTextColor = colors.onSurface,
+                            unfocusedTextColor = colors.onSurface,
+                            focusedContainerColor = colors.surfaceVariant,
+                            unfocusedContainerColor = colors.surfaceVariant
                         ),
                         trailingIcon = {
                             if (urlInput.isNotEmpty()) {
                                 IconButton(onClick = { onUrlChange("") }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Limpar", tint = TextSecondary)
+                                    Icon(Icons.Default.Clear, contentDescription = "Limpar", tint = colors.onSurfaceVariant)
                                 }
                             }
                         }
@@ -424,7 +470,7 @@ private fun HomeAnalyzeTab(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Colar e Analisar", color = NeonCyan, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.label_paste_and_analyze), color = NeonCyan, fontWeight = FontWeight.SemiBold)
                         }
 
                         Button(
@@ -441,7 +487,7 @@ private fun HomeAnalyzeTab(
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Analisando...")
+                                Text(stringResource(R.string.label_analyzing))
                             } else {
                                 Icon(
                                     Icons.Default.Search,
@@ -449,7 +495,7 @@ private fun HomeAnalyzeTab(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Analisar", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.label_analyze), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -470,7 +516,7 @@ private fun HomeAnalyzeTab(
                     ) {
                         Icon(Icons.Default.Warning, contentDescription = null, tint = NeonPink)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(errorMessage, color = TextPrimary, fontSize = 13.sp)
+                        Text(errorMessage, color = Color.White, fontSize = 13.sp)
                     }
                 }
             }
@@ -480,6 +526,11 @@ private fun HomeAnalyzeTab(
             item {
                 AnalyzedMediaCard(
                     media = analyzedMedia,
+                    selectedTrackIndices = selectedTrackIndices,
+                    showAllPlaylistTracks = showAllPlaylistTracks,
+                    onToggleTrackSelection = onToggleTrackSelection,
+                    onToggleSelectAllTracks = onToggleSelectAllTracks,
+                    onToggleShowAllTracks = onToggleShowAllTracks,
                     onSwitchToPlaylist = onSwitchToPlaylist,
                     onSelectSingleQuality = onSelectSingleQuality,
                     onSelectPlaylistMode = onSelectPlaylistMode
@@ -492,12 +543,19 @@ private fun HomeAnalyzeTab(
 @Composable
 private fun AnalyzedMediaCard(
     media: AnalyzedMedia,
+    selectedTrackIndices: Set<Int>,
+    showAllPlaylistTracks: Boolean,
+    onToggleTrackSelection: (Int) -> Unit,
+    onToggleSelectAllTracks: () -> Unit,
+    onToggleShowAllTracks: () -> Unit,
     onSwitchToPlaylist: (String) -> Unit,
     onSelectSingleQuality: (AnalyzedMedia, QualityOption) -> Unit,
     onSelectPlaylistMode: (AnalyzedMedia, Boolean) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceCardDark),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f))
     ) {
@@ -508,7 +566,7 @@ private fun AnalyzedMediaCard(
                         .fillMaxWidth()
                         .height(190.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(SurfaceElevatedDark)
+                        .background(colors.surfaceVariant)
                 ) {
                     AsyncImage(
                         model = media.thumbnailUrl,
@@ -541,7 +599,7 @@ private fun AnalyzedMediaCard(
                         ) {
                             Text(
                                 text = formatDuration(media.durationSec),
-                                color = TextPrimary,
+                                color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -554,7 +612,7 @@ private fun AnalyzedMediaCard(
 
             Text(
                 text = media.title,
-                color = TextPrimary,
+                color = colors.onSurface,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 17.sp,
                 maxLines = 2,
@@ -564,7 +622,7 @@ private fun AnalyzedMediaCard(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = media.author,
-                    color = TextSecondary,
+                    color = colors.onSurfaceVariant,
                     fontSize = 13.sp
                 )
             }
@@ -580,7 +638,7 @@ private fun AnalyzedMediaCard(
                     Icon(Icons.Default.PlaylistPlay, contentDescription = null, tint = NeonPink)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        "Este vídeo pertence a uma Playlist — Abrir Playlist inteira",
+                        stringResource(R.string.playlist_in_collection),
                         color = NeonPink,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -592,7 +650,7 @@ private fun AnalyzedMediaCard(
 
             if (media.kind == MediaKind.SINGLE_VIDEO) {
                 Text(
-                    text = "Escolha o formato para baixar no celular:",
+                    text = stringResource(R.string.choose_format),
                     color = NeonCyan,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
@@ -603,7 +661,7 @@ private fun AnalyzedMediaCard(
                     for (opt in media.qualities) {
                         val accent = if (opt.isAudioOnly) NeonPink else NeonPurple
                         Surface(
-                            color = SurfaceElevatedDark,
+                            color = colors.surfaceVariant,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
                             modifier = Modifier
@@ -620,13 +678,13 @@ private fun AnalyzedMediaCard(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = opt.label,
-                                        color = TextPrimary,
+                                        color = colors.onSurface,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp
                                     )
                                     Text(
                                         text = opt.subtitle,
-                                        color = TextSecondary,
+                                        color = colors.onSurfaceVariant,
                                         fontSize = 12.sp
                                     )
                                 }
@@ -640,16 +698,35 @@ private fun AnalyzedMediaCard(
                     }
                 }
             } else {
-                Text(
-                    text = "🎶 ${media.tracks.size} músicas encontradas nesta coleção:",
-                    color = NeonCyan,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                val totalTracks = media.tracks.size
+                val selectedCount = selectedTrackIndices.size
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🎶 $selectedCount de $totalTracks selecionadas",
+                        color = NeonCyan,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onToggleSelectAllTracks) {
+                        Text(
+                            text = if (selectedCount == totalTracks) "Desmarcar todas" else "Marcar todas",
+                            color = NeonPink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Button(
                     onClick = { onSelectPlaylistMode(media, false) },
+                    enabled = selectedCount > 0,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
@@ -658,7 +735,7 @@ private fun AnalyzedMediaCard(
                     Icon(Icons.Default.MusicNote, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        "Baixar todas em MP3 (Pasta de Músicas)",
+                        text = "Baixar $selectedCount em MP3 (Pasta de Músicas)",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -667,34 +744,55 @@ private fun AnalyzedMediaCard(
 
                 OutlinedButton(
                     onClick = { onSelectPlaylistMode(media, true) },
+                    enabled = selectedCount > 0,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, NeonCyan),
+                    border = BorderStroke(1.dp, if (selectedCount > 0) NeonCyan else colors.onSurfaceVariant),
                     contentPadding = PaddingValues(vertical = 13.dp, horizontal = 16.dp)
                 ) {
-                    Icon(Icons.Default.FolderZip, contentDescription = null, tint = NeonCyan)
+                    Icon(
+                        Icons.Default.FolderZip,
+                        contentDescription = null,
+                        tint = if (selectedCount > 0) NeonCyan else colors.onSurfaceVariant
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        "Baixar todas juntas em arquivo .ZIP",
-                        color = NeonCyan,
+                        text = "Baixar $selectedCount juntas em .ZIP",
+                        color = if (selectedCount > 0) NeonCyan else colors.onSurfaceVariant,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+                val visibleTracks = if (showAllPlaylistTracks) media.tracks else media.tracks.take(12)
+
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    media.tracks.take(10).forEachIndexed { idx, track ->
+                    visibleTracks.forEachIndexed { idx, track ->
+                        val isSelected = idx in selectedTrackIndices
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(SurfaceElevatedDark.copy(alpha = 0.65f))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) colors.surfaceVariant.copy(alpha = 0.85f)
+                                    else colors.surfaceVariant.copy(alpha = 0.35f)
+                                )
+                                .clickable { onToggleTrackSelection(idx) }
+                                .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { onToggleTrackSelection(idx) },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = NeonCyan,
+                                    checkmarkColor = BgDeepDark,
+                                    uncheckedColor = colors.onSurfaceVariant
+                                )
+                            )
                             Text(
                                 text = "${idx + 1}.",
-                                color = NeonPurple,
+                                color = if (isSelected) NeonPurple else colors.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 modifier = Modifier.width(26.dp)
@@ -702,7 +800,7 @@ private fun AnalyzedMediaCard(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = track.title,
-                                    color = TextPrimary,
+                                    color = if (isSelected) colors.onSurface else colors.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -710,22 +808,40 @@ private fun AnalyzedMediaCard(
                                 if (track.artist.isNotBlank()) {
                                     Text(
                                         text = track.artist,
-                                        color = TextSecondary,
+                                        color = colors.onSurfaceVariant,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
+                            if (track.durationSec > 0) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = formatDuration(track.durationSec),
+                                    color = colors.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
                         }
                     }
-                    if (media.tracks.size > 10) {
-                        Text(
-                            text = "... e mais ${media.tracks.size - 10} faixas prontas para download",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                        )
+
+                    if (totalTracks > 12) {
+                        TextButton(
+                            onClick = onToggleShowAllTracks,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (showAllPlaylistTracks) {
+                                    "Recolher lista de músicas ▴"
+                                } else {
+                                    "Ver e escolher entre todas as $totalTracks músicas ▾"
+                                },
+                                color = NeonCyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
             }
@@ -736,12 +852,23 @@ private fun AnalyzedMediaCard(
 @Composable
 private fun DownloadsListTab(
     modifier: Modifier,
-    tasks: List<DownloadTaskItem>,
+    tasks: List<DownloadTaskUi>,
     onCancelTask: (String) -> Unit,
     onClearFinished: () -> Unit,
-    onOpenTask: (DownloadTaskItem) -> Unit,
-    onShareTask: (DownloadTaskItem) -> Unit
+    onOpenTask: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit,
+    onRetry: (String) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    var showClearDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filteredTasks = tasks.filter {
+        searchQuery.isBlank() ||
+            it.title.contains(searchQuery, ignoreCase = true) ||
+            it.subtitle.contains(searchQuery, ignoreCase = true)
+    }
+
     Column(modifier = modifier.padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier
@@ -751,29 +878,60 @@ private fun DownloadsListTab(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Meus Downloads",
-                    color = TextPrimary,
+                    text = stringResource(R.string.tab_downloads),
+                    color = colors.onSurface,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Salvos em Armazenamento Interno / Download / BaixakiDoSam",
-                    color = TextSecondary,
+                    text = stringResource(R.string.subtitle_downloads_path),
+                    color = colors.onSurfaceVariant,
                     fontSize = 11.sp
                 )
             }
             if (tasks.any { it.status != DownloadStatus.RUNNING && it.status != DownloadStatus.QUEUED }) {
-                IconButton(onClick = onClearFinished) {
+                IconButton(onClick = { showClearDialog = true }) {
                     Icon(
                         Icons.Default.DeleteSweep,
-                        contentDescription = "Limpar histórico",
-                        tint = TextSecondary
+                        contentDescription = stringResource(R.string.button_clear_history),
+                        tint = colors.onSurfaceVariant
                     )
                 }
             }
         }
 
-        if (tasks.isEmpty()) {
+        if (tasks.isNotEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                singleLine = true,
+                placeholder = { Text("Buscar downloads…", color = colors.onSurfaceVariant) },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = colors.onSurfaceVariant)
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Limpar busca", tint = colors.onSurfaceVariant)
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NeonCyan,
+                    unfocusedBorderColor = NeonPurple.copy(alpha = 0.4f),
+                    focusedTextColor = colors.onSurface,
+                    unfocusedTextColor = colors.onSurface,
+                    focusedContainerColor = colors.surfaceVariant,
+                    unfocusedContainerColor = colors.surfaceVariant
+                )
+            )
+        }
+
+        if (filteredTasks.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -787,13 +945,13 @@ private fun DownloadsListTab(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Nenhum download por aqui ainda",
-                        color = TextPrimary,
+                        text = stringResource(R.string.empty_downloads_title),
+                        color = colors.onSurface,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Analise um link na primeira aba ou compartilhe direto de outro app!",
-                        color = TextSecondary,
+                        text = stringResource(R.string.empty_downloads_subtitle),
+                        color = colors.onSurfaceVariant,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 4.dp)
                     )
@@ -804,35 +962,48 @@ private fun DownloadsListTab(
                 contentPadding = PaddingValues(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(tasks, key = { it.id }) { item ->
+                items(filteredTasks, key = { it.id }) { item ->
                     DownloadItemCard(
                         item = item,
                         onCancel = { onCancelTask(item.id) },
                         onOpen = { onOpenTask(item) },
-                        onShare = { onShareTask(item) }
+                        onShare = { onShareTask(item) },
+                        onRetry = { onRetry(item.id) }
                     )
                 }
             }
         }
     }
+
+    if (showClearDialog) {
+        ConfirmDialog(
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                onClearFinished()
+                showClearDialog = false
+            }
+        )
+    }
 }
 
 @Composable
 private fun DownloadItemCard(
-    item: DownloadTaskItem,
+    item: DownloadTaskUi,
     onCancel: () -> Unit,
     onOpen: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onRetry: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     val borderColor = when (item.status) {
         DownloadStatus.RUNNING, DownloadStatus.QUEUED -> NeonCyan.copy(alpha = 0.6f)
         DownloadStatus.COMPLETED -> NeonGreen.copy(alpha = 0.5f)
         DownloadStatus.FAILED -> NeonPink.copy(alpha = 0.65f)
-        DownloadStatus.CANCELED -> TextSecondary.copy(alpha = 0.3f)
+        DownloadStatus.CANCELED -> colors.onSurfaceVariant.copy(alpha = 0.3f)
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = SurfaceCardDark),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, borderColor)
     ) {
@@ -846,7 +1017,7 @@ private fun DownloadItemCard(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(SurfaceElevatedDark)
+                            .background(colors.surfaceVariant)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                 }
@@ -878,7 +1049,7 @@ private fun DownloadItemCard(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = item.title,
-                        color = TextPrimary,
+                        color = colors.onSurface,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -886,17 +1057,34 @@ private fun DownloadItemCard(
                     )
                     Text(
                         text = item.statusText,
-                        color = TextSecondary,
+                        color = colors.onSurfaceVariant,
                         fontSize = 12.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                            .format(Date(item.createdAt)),
+                        color = colors.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
                 }
 
-                if (item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.QUEUED) {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Default.Close, contentDescription = "Cancelar", tint = NeonPink)
+                when (item.status) {
+                    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> {
+                        IconButton(onClick = onCancel) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancelar", tint = NeonPink)
+                        }
                     }
+                    DownloadStatus.FAILED -> {
+                        TextButton(onClick = onRetry) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Tentar novamente", tint = NeonCyan)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.button_try_again), color = NeonCyan)
+                        }
+                    }
+                    else -> {}
                 }
             }
 
@@ -910,7 +1098,7 @@ private fun DownloadItemCard(
                             .height(7.dp)
                             .clip(RoundedCornerShape(4.dp)),
                         color = NeonCyan,
-                        trackColor = SurfaceElevatedDark
+                        trackColor = colors.surfaceVariant
                     )
                 }
             }
@@ -927,7 +1115,7 @@ private fun DownloadItemCard(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Abrir", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.button_open), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onShare,
@@ -943,12 +1131,34 @@ private fun DownloadItemCard(
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Compartilhar", color = NeonCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.button_share), color = NeonCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dialog_clear_title)) },
+        text = { Text(stringResource(R.string.dialog_clear_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.dialog_confirm), color = NeonPink, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.dialog_cancel))
+            }
+        }
+    )
 }
 
 private fun formatDuration(totalSec: Int): String {
@@ -959,39 +1169,5 @@ private fun formatDuration(totalSec: Int): String {
         "%d:%02d:%02d".format(hrs, mins, secs)
     } else {
         "%02d:%02d".format(mins, secs)
-    }
-}
-
-private fun openSavedMedia(context: Context, item: DownloadTaskItem) {
-    val uriStr = item.savedUriString ?: return
-    try {
-        val uri = Uri.parse(uriStr)
-        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, item.mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(Intent.createChooser(viewIntent, "Abrir com"))
-    } catch (ignored: Exception) {
-        Toast.makeText(
-            context,
-            "Arquivo salvo em: ${item.savedDisplayPath ?: "Downloads/BaixakiDoSam"}",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-}
-
-private fun shareSavedMedia(context: Context, item: DownloadTaskItem) {
-    val uriStr = item.savedUriString ?: return
-    try {
-        val uri = Uri.parse(uriStr)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = item.mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri(item.title, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(sendIntent, "Compartilhar arquivo"))
-    } catch (ignored: Exception) {
-        Toast.makeText(context, "Não foi possível compartilhar este arquivo.", Toast.LENGTH_SHORT).show()
     }
 }
