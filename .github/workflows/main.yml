@@ -27,13 +27,18 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Compilar e organizar APKs
+      - name: Testar e compilar APK enxuto (Release R8)
+        env:
+          APP_VERSION_NAME: "1.2.${{ github.run_number }}"
+          APP_VERSION_CODE: "${{ github.run_number }}"
         run: |
           if [ -f "BaixakiApp/settings.gradle.kts" ]; then cd BaixakiApp; fi
-          gradle assembleRelease --no-daemon --stacktrace
+          gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
           mkdir -p "$GITHUB_WORKSPACE/dist_apk"
-          cp app/build/outputs/apk/release/*arm64-v8a*.apk "$GITHUB_WORKSPACE/dist_apk/BaixakiDoSam-arm64.apk"
-          cp app/build/outputs/apk/release/*universal*.apk "$GITHUB_WORKSPACE/dist_apk/BaixakiDoSam-universal.apk"
+          cp app/build/outputs/apk/release/*arm64-v8a*.apk "$GITHUB_WORKSPACE/dist_apk/BaixakiDoSam.apk"
+          if ls app/build/outputs/apk/release/*armeabi-v7a*.apk 1> /dev/null 2>&1; then
+            cp app/build/outputs/apk/release/*armeabi-v7a*.apk "$GITHUB_WORKSPACE/dist_apk/BaixakiDoSam-32bits-antigo.apk"
+          fi
           ls -lh "$GITHUB_WORKSPACE/dist_apk/"
 
       - name: Disponibilizar APK na aba Actions
@@ -42,16 +47,17 @@ jobs:
           name: BaixakiDoSam-APK
           path: dist_apk/*.apk
 
-      - name: Publicar link direto na aba Releases
+      - name: Publicar Release oficial para o Auto-Atualizador do App
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: "Baixaki do Sam APK (Última Versão)"
+          tag_name: "v1.2.${{ github.run_number }}"
+          name: "Baixaki do Sam v1.2.${{ github.run_number }}"
+          make_latest: true
           body: |
-            ### 📱 Instalação no Android
-            - **BaixakiDoSam-arm64.apk** *(Recomendado — mais leve e rápido, compatível com 99% dos celulares modernos)*
-            - **BaixakiDoSam-universal.apk** *(Compatível com celulares antigos 32-bits e emuladores)*
+            ### 📱 Baixaki do Sam v1.2.${{ github.run_number }}
+            - **BaixakiDoSam.apk** *(Versão principal arm64 otimizada — leve, rápida e compatível com 99% dos celulares Android)*
+            - **BaixakiDoSam-32bits-antigo.apk** *(Apenas para aparelhos antigos de 32-bits)*
           files: dist_apk/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
